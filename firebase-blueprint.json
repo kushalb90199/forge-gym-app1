@@ -1,0 +1,438 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated FORGE user account with role-based access control and compressed inline avatar.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name shown in the top bar and profile.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "description": "User full name (mirrors displayName).",
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Account email address.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Role controlling dashboard visibility and Firestore permissions.",
+          "enum": ["owner", "admin", "manager", "coach", "client"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Account active/inactive status. Deactivated users cannot log in.",
+          "enum": ["active", "inactive"]
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "description": "Small compressed base64 data URL (JPEG/PNG/WebP) stored directly in Firestore.",
+          "maxLength": 120000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional phone number.",
+          "maxLength": 30
+        },
+        "trainerName": {
+          "type": "string",
+          "description": "Linked coach name for coach accounts (e.g., Sarah Kim).",
+          "maxLength": 80
+        },
+        "memberId": {
+          "type": "string",
+          "description": "Linked member document ID for client accounts.",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plan": {
+          "type": "string",
+          "description": "Selected or active gym membership plan name.",
+          "maxLength": 60
+        },
+        "planId": {
+          "type": "string",
+          "description": "Document ID from the plans collection.",
+          "maxLength": 128
+        },
+        "planStartDate": {
+          "type": "string",
+          "description": "Membership start date (YYYY-MM-DD).",
+          "maxLength": 10
+        },
+        "planExpiryDate": {
+          "type": "string",
+          "description": "Membership expiry date (YYYY-MM-DD).",
+          "maxLength": 10
+        },
+        "assignedCoachId": {
+          "type": "string",
+          "description": "UID of the assigned coach.",
+          "maxLength": 128
+        },
+        "assignedCoachName": {
+          "type": "string",
+          "description": "Display name of the assigned coach.",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Gym member record scoped to owner/admin/manager, assigned coach, and linked client.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Member document ID (e.g., M-2401 or client UID).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Member full name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Member contact email.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Member contact phone number.",
+          "maxLength": 30
+        },
+        "plan": {
+          "type": "string",
+          "description": "Active or requested membership plan.",
+          "enum": ["Starter", "Pro", "Elite"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Current membership status.",
+          "enum": ["Active", "Frozen", "Expired", "Pending"]
+        },
+        "joined": {
+          "type": "string",
+          "description": "Human-readable join date.",
+          "maxLength": 40
+        },
+        "expires": {
+          "type": "string",
+          "description": "Human-readable expiry date.",
+          "maxLength": 40
+        },
+        "trainer": {
+          "type": "string",
+          "description": "Assigned trainer display name.",
+          "maxLength": 80
+        },
+        "trainerUid": {
+          "type": "string",
+          "description": "Assigned coach Auth UID when linked.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientUid": {
+          "type": "string",
+          "description": "Linked client Auth UID so clients can only read their own record.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visits": {
+          "type": "integer",
+          "description": "Total logged check-in visits."
+        },
+        "goal": {
+          "type": "string",
+          "description": "Primary fitness goal.",
+          "maxLength": 120
+        },
+        "progress": {
+          "type": "integer",
+          "description": "Goal progress percentage (0-100)."
+        },
+        "color": {
+          "type": "string",
+          "description": "Avatar badge hex color.",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "phone",
+        "plan",
+        "status",
+        "joined",
+        "expires",
+        "trainer",
+        "visits",
+        "goal",
+        "progress",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Billing invoice in Indian Rupees (INR) scoped to owner/admin/manager and the owning client.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Invoice ID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "member": {
+          "type": "string",
+          "description": "Member display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "memberId": {
+          "type": "string",
+          "description": "Linked member document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientUid": {
+          "type": "string",
+          "description": "Linked client Auth UID so clients can only read their own invoices.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plan": {
+          "type": "string",
+          "description": "Billed plan label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number",
+          "description": "Invoice amount in INR."
+        },
+        "date": {
+          "type": "string",
+          "description": "Issue date label.",
+          "maxLength": 40
+        },
+        "due": {
+          "type": "string",
+          "description": "Due date label.",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "description": "Payment state.",
+          "enum": ["Paid", "Pending", "Overdue"]
+        },
+        "method": {
+          "type": "string",
+          "description": "Payment method label.",
+          "maxLength": 60
+        },
+        "color": {
+          "type": "string",
+          "description": "Avatar badge hex color.",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "member",
+        "plan",
+        "amount",
+        "date",
+        "due",
+        "status",
+        "method",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "One-time sentinel document preventing duplicate demo seeding.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean",
+          "description": "True once initial demo records have been seeded."
+        },
+        "seededBy": {
+          "type": "string",
+          "description": "UID of the owner/admin who ran the one-time seed.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when seeding occurred."
+        }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Membership plan managed exclusively by the Owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "durationMonths": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "price": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "durationMonths", "price", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Client payment record written by Owner or Manager.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "date": { "type": "string", "description": "Payment date YYYY-MM-DD." },
+        "method": { "type": "string", "enum": ["Cash", "UPI", "Card"] },
+        "plan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clientId", "clientName", "amount", "date", "method", "plan", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Daily client attendance record written by Owner, Manager, or Coach.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Deterministic ID clientId_YYYY-MM-DD." },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "date": { "type": "string", "description": "YYYY-MM-DD" },
+        "status": { "type": "string", "enum": ["Present", "Absent"] },
+        "markedBy": { "type": "string" },
+        "markedByName": { "type": "string" },
+        "assignedCoachId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clientId", "clientName", "date", "status", "markedBy", "createdAt", "updatedAt"]
+    },
+    "ClientPlan": {
+      "title": "ClientPlan",
+      "description": "Assigned workout and diet text plan per client.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "coachId": { "type": "string" },
+        "coachName": { "type": "string" },
+        "workout": { "type": "string", "maxLength": 4000 },
+        "diet": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "coachId", "workout", "diet", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing role assignments, status, membership dates, assigned coach, and compressed inline avatar photos."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "Gym membership plans readable by active users and writable only by the Owner."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payment records writable by Owner/Manager and readable by Owner/Manager/Admin or owning client."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Daily client attendance writable by Owner/Manager/Coach and readable by authorized staff or owning client."
+    },
+    "/clientPlans/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientPlan" },
+      "description": "Workout and diet plans writable by Coach/Owner and readable by authorized staff or owning client."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Legacy gym membership records filtered strictly by staff role, assigned coach, or owning client."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Legacy INR billing invoices visible only to owner/admin/manager and the matching client."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "One-time demo seed sentinel document (docId: seed)."
+    }
+  }
+}

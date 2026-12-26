@@ -1,0 +1,6 @@
+{
+  "name": "Blank React App",
+  "description": "A clean blank React application ready for your project files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

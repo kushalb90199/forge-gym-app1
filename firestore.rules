@@ -1,0 +1,625 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- PRIMITIVES & ROLE HELPERS ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(val) {
+      return val is string && (val == '' || (val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$')));
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && val.size() <= 20;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTrustedOwnerEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'kushalb90199@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function currentUserRole() {
+      return hasUserDoc() ? currentUserData().role : '';
+    }
+
+    function isActiveUser() {
+      return isTrustedOwnerEmail()
+        || !hasUserDoc()
+        || !('status' in currentUserData())
+        || currentUserData().status == 'active';
+    }
+
+    function isOwner() {
+      return isSignedIn() && (isTrustedOwnerEmail() || (currentUserRole() == 'owner' && isActiveUser()));
+    }
+
+    function isAdmin() {
+      return isSignedIn() && currentUserRole() == 'admin' && isActiveUser();
+    }
+
+    function isManager() {
+      return isSignedIn() && currentUserRole() == 'manager' && isActiveUser();
+    }
+
+    function isOwnerOrAdmin() {
+      return isOwner() || isAdmin();
+    }
+
+    function isStaffManagerOrAbove() {
+      return isOwner() || isAdmin() || isManager();
+    }
+
+    function isCoach() {
+      return isSignedIn() && currentUserRole() == 'coach' && isActiveUser();
+    }
+
+    function isAssignedCoachOf(clientId) {
+      return isCoach()
+        && exists(/databases/$(database)/documents/users/$(clientId))
+        && 'assignedCoachId' in get(/databases/$(database)/documents/users/$(clientId)).data
+        && get(/databases/$(database)/documents/users/$(clientId)).data.assignedCoachId == request.auth.uid;
+    }
+
+    function isClient() {
+      return isSignedIn() && (!hasUserDoc() || currentUserRole() == 'client') && isActiveUser();
+    }
+
+    function isValidPhotoDataUrl(val) {
+      return val is string
+        && val.size() <= 120000
+        && (val == '' || val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    // ---------- VALIDATION BLUEPRINTS ----------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'name',
+          'email',
+          'role',
+          'status',
+          'approvalStatus',
+          'photoDataUrl',
+          'phone',
+          'specialization',
+          'bio',
+          'trainerName',
+          'plan',
+          'planId',
+          'planPrice',
+          'planStartDate',
+          'planExpiryDate',
+          'assignedCoachId',
+          'assignedCoachName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('name' in data) || (data.name is string && data.name.size() <= 80))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.role is string && data.role in ['owner', 'admin', 'manager', 'coach', 'client']
+        && (!('status' in data) || (data.status is string && data.status in ['active', 'inactive']))
+        && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus in ['pending', 'approved', 'rejected']))
+        && (!('photoDataUrl' in data) || isValidPhotoDataUrl(data.photoDataUrl))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 100))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+        && (!('trainerName' in data) || (data.trainerName is string && data.trainerName.size() <= 80))
+        && (!('plan' in data) || (data.plan is string && data.plan.size() <= 60))
+        && (!('planId' in data) || (data.planId is string && (data.planId == '' || isValidId(data.planId))))
+        && (!('planPrice' in data) || ((data.planPrice is int || data.planPrice is float) && data.planPrice >= 0 && data.planPrice <= 1000000))
+        && (!('planStartDate' in data) || isValidDateStr(data.planStartDate))
+        && (!('planExpiryDate' in data) || isValidDateStr(data.planExpiryDate))
+        && (!('assignedCoachId' in data) || (data.assignedCoachId is string && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))))
+        && (!('assignedCoachName' in data) || (data.assignedCoachName is string && data.assignedCoachName.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['id', 'name', 'durationMonths', 'price', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'durationMonths', 'price', 'description', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 60
+        && (data.price is int || data.price is float) && data.price >= 0 && data.price <= 1000000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClass(data) {
+      return data.keys().hasAll(['id', 'name', 'type', 'coachId', 'coachName', 'day', 'startTime', 'endTime', 'capacity', 'bookedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'type', 'coachId', 'coachName', 'day', 'startTime', 'endTime', 'capacity', 'bookedCount', 'room', 'description', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.coachId is string && (data.coachId == '' || isValidId(data.coachId))
+        && data.coachName is string && data.coachName.size() <= 80
+        && data.day is string && data.day.size() >= 1 && data.day.size() <= 30
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 500
+        && data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= 500
+        && (!('room' in data) || (data.room is string && data.room.size() <= 80))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['id', 'classId', 'className', 'clientId', 'clientName', 'coachId', 'day', 'startTime', 'endTime', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'classId', 'className', 'clientId', 'clientName', 'coachId', 'day', 'startTime', 'endTime', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.classId is string && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 80
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80
+        && data.coachId is string && (data.coachId == '' || isValidId(data.coachId))
+        && data.day is string && data.day.size() <= 30
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.status is string && data.status == 'booked'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'clientId', 'clientName', 'amount', 'date', 'method', 'plan', 'recordedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clientId', 'clientName', 'amount', 'date', 'method', 'plan', 'notes', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80
+        && (data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 10000000
+        && isValidDateStr(data.date) && data.date.size() == 10
+        && data.method is string && data.method in ['Cash', 'UPI', 'Card']
+        && data.plan is string && data.plan.size() >= 1 && data.plan.size() <= 80
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 240))
+        && data.recordedBy is string && isValidId(data.recordedBy)
+        && (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'clientId', 'clientName', 'date', 'status', 'markedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'clientId', 'clientName', 'date', 'status',
+          'checkInTime', 'checkOutTime', 'currentlyIn',
+          'markedBy', 'markedByName', 'assignedCoachId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80
+        && isValidDateStr(data.date) && data.date.size() == 10
+        && data.status is string && data.status in ['Present', 'Absent']
+        && (!('checkInTime' in data) || isValidTimeStr(data.checkInTime))
+        && (!('checkOutTime' in data) || isValidTimeStr(data.checkOutTime))
+        && (!('currentlyIn' in data) || data.currentlyIn is bool)
+        && data.markedBy is string && isValidId(data.markedBy)
+        && (!('markedByName' in data) || (data.markedByName is string && data.markedByName.size() <= 80))
+        && (!('assignedCoachId' in data) || (data.assignedCoachId is string && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientPlan(data) {
+      return data.keys().hasAll(['clientId', 'coachId', 'workout', 'diet', 'updatedAt'])
+        && data.keys().hasOnly(['clientId', 'clientName', 'coachId', 'coachName', 'workout', 'diet', 'updatedAt'])
+        && data.clientId is string && isValidId(data.clientId)
+        && (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 80))
+        && data.coachId is string && isValidId(data.coachId)
+        && (!('coachName' in data) || (data.coachName is string && data.coachName.size() <= 80))
+        && data.workout is string && data.workout.size() <= 4000
+        && data.diet is string && data.diet.size() <= 4000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'type', 'title', 'body', 'targetRoles', 'readBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'type', 'title', 'body', 'targetRoles', 'targetUid', 'readBy', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.type is string && data.type in ['signup', 'payment', 'expiring', 'booking', 'approval', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 280
+        && data.targetRoles is list && data.targetRoles.size() <= 6
+        && (!('targetUid' in data) || (data.targetUid is string && (data.targetUid == '' || isValidId(data.targetUid))))
+        && data.readBy is list && data.readBy.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['id', 'gymName', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'gymName', 'address', 'phone', 'email', 'timings', 'logoDataUrl', 'updatedAt', 'updatedBy'])
+        && data.id is string && data.id == 'gym'
+        && data.gymName is string && data.gymName.size() >= 1 && data.gymName.size() <= 80
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('timings' in data) || (data.timings is string && data.timings.size() <= 120))
+        && (!('logoDataUrl' in data) || isValidPhotoDataUrl(data.logoDataUrl))
+        && (!('updatedBy' in data) || (data.updatedBy is string && isValidId(data.updatedBy)))
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{userId} ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId
+        || isStaffManagerOrAbove()
+        || (isCoach() && existing().role == 'client' && 'assignedCoachId' in existing() && existing().assignedCoachId == request.auth.uid)
+        || (isActiveUser() && existing().role == 'coach')
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isCoach() && resource.data.role == 'client' && resource.data.assignedCoachId == request.auth.uid)
+        || (isActiveUser() && resource.data.role == 'coach')
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Self-registration: client only (or trusted owner email)
+          (
+            request.auth.uid == userId
+            && incoming().uid == request.auth.uid
+            && (
+              (incoming().role == 'client' && (!('status' in incoming()) || incoming().status == 'active'))
+              || (incoming().role == 'owner' && isTrustedOwnerEmail())
+            )
+          )
+          // Owner can create admin, manager, or coach
+          || (
+            isOwner()
+            && incoming().uid == userId
+            && incoming().role in ['admin', 'manager', 'coach']
+          )
+          // Admin can create manager or coach ONLY (cannot create admin or owner)
+          || (
+            isAdmin()
+            && incoming().uid == userId
+            && incoming().role in ['manager', 'coach']
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Self profile update (cannot touch role, status, email, plan, approval, coach assignment)
+          (
+            request.auth.uid == userId
+            && isActiveUser()
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'name', 'photoDataUrl', 'phone', 'specialization', 'bio', 'updatedAt'
+            ])
+          )
+          // Trusted Owner recovery
+          || (
+            request.auth.uid == userId
+            && isTrustedOwnerEmail()
+            && incoming().role == 'owner'
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])
+          )
+          // Owner can update any user (including photo, specialization, bio, approval, plan, coach)
+          || (
+            isOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'approvalStatus', 'displayName', 'name', 'phone',
+              'photoDataUrl', 'specialization', 'bio', 'trainerName',
+              'plan', 'planId', 'planPrice', 'planStartDate', 'planExpiryDate',
+              'assignedCoachId', 'assignedCoachName', 'updatedAt'
+            ])
+          )
+          // Admin can update any non-owner user and CANNOT promote anyone to owner or admin
+          || (
+            isAdmin()
+            && existing().role != 'owner'
+            && incoming().role != 'owner'
+            && (incoming().role != 'admin' || existing().role == 'admin')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'approvalStatus', 'displayName', 'name', 'phone',
+              'photoDataUrl', 'specialization', 'bio', 'trainerName',
+              'plan', 'planId', 'planPrice', 'planStartDate', 'planExpiryDate',
+              'assignedCoachId', 'assignedCoachName', 'updatedAt'
+            ])
+          )
+          // Manager can edit/approve clients only (cannot edit staff or create staff)
+          || (
+            isManager()
+            && existing().role == 'client'
+            && incoming().role == 'client'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvalStatus', 'displayName', 'name', 'phone',
+              'plan', 'planId', 'planPrice', 'planStartDate', 'planExpiryDate',
+              'assignedCoachId', 'assignedCoachName', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid != userId && (
+        isOwner()
+        || (isAdmin() && existing().role in ['manager', 'coach', 'client'])
+        || (isManager() && existing().role == 'client')
+      );
+    }
+
+    // ---------- /plans/{planId} ----------
+    match /plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId);
+      allow list: if isSignedIn() && isActiveUser();
+      allow create: if isSignedIn()
+        && isValidId(planId)
+        && isValidPlan(incoming())
+        && incoming().id == planId
+        && isStaffManagerOrAbove()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(planId)
+        && isValidPlan(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && isStaffManagerOrAbove()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'durationMonths', 'price', 'description', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(planId) && isStaffManagerOrAbove();
+    }
+
+    // ---------- /classes/{classId} ----------
+    match /classes/{classId} {
+      allow get: if isSignedIn() && isValidId(classId);
+      allow list: if isSignedIn() && isActiveUser();
+      allow create: if isSignedIn()
+        && isValidId(classId)
+        && isValidClass(incoming())
+        && incoming().id == classId
+        && isStaffManagerOrAbove()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(classId)
+        && isValidClass(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isStaffManagerOrAbove()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'type', 'coachId', 'coachName', 'day', 'startTime', 'endTime',
+              'capacity', 'bookedCount', 'room', 'description', 'updatedAt'
+            ])
+          )
+          || (
+            isClient()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt'])
+            && incoming().bookedCount <= existing().capacity
+            && incoming().bookedCount >= 0
+            && (incoming().bookedCount == existing().bookedCount + 1 || incoming().bookedCount == existing().bookedCount - 1)
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(classId) && isStaffManagerOrAbove();
+    }
+
+    // ---------- /bookings/{bookingId} ----------
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        isStaffManagerOrAbove()
+        || (isCoach() && existing().coachId == request.auth.uid)
+        || (isClient() && existing().clientId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isCoach() && resource.data.coachId == request.auth.uid)
+        || (isClient() && resource.data.clientId == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId
+        && isClient()
+        && incoming().clientId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(bookingId) && (
+        isStaffManagerOrAbove()
+        || (isClient() && existing().clientId == request.auth.uid)
+      );
+    }
+
+    // ---------- /payments/{paymentId} ----------
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        isStaffManagerOrAbove()
+        || (isClient() && existing().clientId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isClient() && resource.data.clientId == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().id == paymentId
+        && isStaffManagerOrAbove()
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && isStaffManagerOrAbove()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'amount', 'date', 'method', 'plan', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(paymentId) && isOwnerOrAdmin();
+    }
+
+    // ---------- /attendance/{attendanceId} ----------
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn() && isValidId(attendanceId) && (
+        isStaffManagerOrAbove()
+        || (isCoach() && (('assignedCoachId' in existing() && existing().assignedCoachId == request.auth.uid) || existing().markedBy == request.auth.uid))
+        || (isClient() && existing().clientId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isCoach() && resource.data.assignedCoachId == request.auth.uid)
+        || (isCoach() && resource.data.markedBy == request.auth.uid)
+        || (isClient() && resource.data.clientId == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && incoming().id == attendanceId
+        && (
+          (isStaffManagerOrAbove() && incoming().markedBy == request.auth.uid)
+          || (isCoach() && incoming().markedBy == request.auth.uid)
+          || (isClient() && incoming().clientId == request.auth.uid && incoming().markedBy == request.auth.uid)
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && incoming().id == existing().id
+        && incoming().clientId == existing().clientId
+        && incoming().date == existing().date
+        && incoming().createdAt == existing().createdAt
+        && (
+          isStaffManagerOrAbove()
+          || (isCoach() && (('assignedCoachId' in existing() && existing().assignedCoachId == request.auth.uid) || existing().markedBy == request.auth.uid))
+          || isAssignedCoachOf(existing().clientId)
+          || (isClient() && existing().clientId == request.auth.uid)
+        )
+        && incoming().markedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'checkInTime', 'checkOutTime', 'currentlyIn',
+          'markedBy', 'markedByName', 'assignedCoachId', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(attendanceId) && isOwnerOrAdmin();
+    }
+
+    // ---------- /clientPlans/{clientId} ----------
+    match /clientPlans/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && (
+        isStaffManagerOrAbove()
+        || (isCoach() && existing().coachId == request.auth.uid)
+        || (isClient() && clientId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isCoach() && resource.data.coachId == request.auth.uid)
+        || (isClient() && resource.data.clientId == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(clientId)
+        && isValidClientPlan(incoming())
+        && incoming().clientId == clientId
+        && (
+          isOwnerOrAdmin()
+          || (isCoach() && incoming().coachId == request.auth.uid)
+        )
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(clientId)
+        && isValidClientPlan(incoming())
+        && incoming().clientId == existing().clientId
+        && (
+          isOwnerOrAdmin()
+          || (isCoach() && incoming().coachId == request.auth.uid && (existing().coachId == request.auth.uid || isAssignedCoachOf(clientId)))
+        )
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['workout', 'diet', 'coachId', 'coachName', 'clientName', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(clientId) && isOwnerOrAdmin();
+    }
+
+    // ---------- /notifications/{notifId} ----------
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (
+        isStaffManagerOrAbove()
+        || (isActiveUser() && existing().targetUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isStaffManagerOrAbove()
+        || (isActiveUser() && resource.data.targetUid == request.auth.uid)
+      );
+      allow create: if isSignedIn()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == notifId
+        && isActiveUser()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && isActiveUser()
+        && incoming().updatedAt == request.time
+        && (
+          isStaffManagerOrAbove()
+          || existing().targetUid == request.auth.uid
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(notifId) && isOwnerOrAdmin();
+    }
+
+    // ---------- /settings/{docId} ----------
+    match /settings/{docId} {
+      allow get: if isSignedIn() && docId == 'gym';
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && docId == 'gym'
+        && isValidSettings(incoming())
+        && isOwnerOrAdmin()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
