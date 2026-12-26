@@ -29,8 +29,37 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses and ensure API 35 packages
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "Android SDK not found in ANDROID_HOME or ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "Using SDK at: $SDK_DIR"
+          echo "Using sdkmanager at: $SDKMANAGER"
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses || true
+
+          PACKAGES=()
+          [ ! -d "$SDK_DIR/platform-tools" ] && PACKAGES+=("platform-tools")
+          [ ! -d "$SDK_DIR/platforms/android-35" ] && PACKAGES+=("platforms;android-35")
+          [ ! -d "$SDK_DIR/build-tools/35.0.0" ] && PACKAGES+=("build-tools;35.0.0")
+
+          if [ "${#PACKAGES[@]}" -gt 0 ]; then
+            echo "Installing missing Android SDK packages: ${PACKAGES[*]}"
+            yes | "$SDKMANAGER" "${PACKAGES[@]}"
+          else
+            echo "All required Android SDK packages (platform-tools, android-35, build-tools 35.0.0) are already installed."
+          fi
 
       - name: Generate FORGE app icons and splash screens
         run: |
